@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { configured, loadAll, useDB, useMe } from './lib/store'
+import { loadAll, useDB, useMe } from './lib/store'
 import { Shell } from './components/ui'
 import Auth from './pages/Auth'
 import Home from './pages/Home'
@@ -10,12 +10,13 @@ import Play from './pages/Play'
 import Stats from './pages/Stats'
 import BattlePage from './pages/Battle'
 import Admin from './pages/Admin'
+import Games from './pages/Games'
+import ImportDeck from './pages/ImportDeck'
 
 export default function App() {
   const me = useMe()
   const ready = useDB((d) => d.ready)
   useEffect(() => { loadAll() }, [])
-  if (!configured) return <p className="p-8 text-center text-mute">.env faylida VITE_SUPABASE_URL va VITE_SUPABASE_ANON_KEY yo'q.</p>
   if (!ready) return <div className="min-h-dvh grid place-items-center"><span className="size-6 rounded-full border-2 border-ink border-t-transparent animate-spin" /></div>
   if (!me || me.blocked) {
     return (
@@ -33,6 +34,8 @@ export default function App() {
         <Route path="/decks" element={<Decks />} />
         <Route path="/decks/:id" element={<DeckView />} />
         <Route path="/play/:mode/:deck" element={<Play />} />
+        <Route path="/game/:mode/:deck" element={<Games />} />
+        <Route path="/import" element={<ImportDeck />} />
         <Route path="/stats" element={<Stats />} />
         <Route path="/battle" element={<BattlePage />} />
         <Route path="/admin" element={me.role === 'admin' ? <Admin /> : <Navigate to="/" replace />} />

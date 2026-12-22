@@ -1,8 +1,14 @@
 import { useSyncExternalStore } from 'react'
-import { createClient } from '@supabase/supabase-js'
 
-export const supa = createClient(import.meta.env.VITE_SUPABASE_URL ?? 'http://localhost', import.meta.env.VITE_SUPABASE_ANON_KEY ?? 'missing')
-export const configured = !!import.meta.env.VITE_SUPABASE_URL
+export const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+const TOKEN_KEY = 'lugat:token'
+let token: string | null = null
+try { token = localStorage.getItem(TOKEN_KEY) } catch { /* empty */ }
+function setToken(t: string | null) {
+  token = t
+  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY) } catch { /* empty */ }
+}
+export const getToken = () => token
 
 export type Role = 'user' | 'admin'
 export interface User { id: string; username: string; role: Role; blocked: boolean; rating: number; dailyGoal: number; createdAt: number }
@@ -17,7 +23,6 @@ export interface DB {
   battles: { won: boolean | null }[]
 }
 
-const EMAIL_DOMAIN = 'lugat.local'
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 let db: DB = { ready: false, me: null, decks: [], words: [], activity: {}, battles: [] }
@@ -29,71 +34,63 @@ export function useDB<T>(sel: (d: DB) => T): T {
 }
 export const useMe = () => useDB((d) => d.me)
 
+/* ---------- http ---------- */
+export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  let r: Response
+  try {
+    r = await fetch(API + '/api' + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch { throw new Error("Serverga ulanib bo'lmadi. Internetni tekshiring") }
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    if ((r.status === 401 || (r.status === 403 && /blok/i.test(data.error))) && !path.startsWith('/auth')) { setToken(null); set({ me: null }) }
+    throw new Error(data.error ?? 'Xatolik')
+  }
+  return data as T
+}
+
 /* ---------- mapping ---------- */
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const t = (s: string | null) => (s ? new Date(s).getTime() : 0)
 export const mapUser = (r: Row): User => ({ id: r.id, username: r.username, role: r.role, blocked: r.blocked, rating: r.rating, dailyGoal: r.daily_goal, createdAt: t(r.created_at) })
 export const mapDeck = (r: Row): Deck => ({ id: r.id, ownerId: r.owner_id, name: r.name, src: r.src, tgt: r.tgt, createdAt: t(r.created_at) })
 export const mapWord = (r: Row): Word => ({ id: r.id, deckId: r.deck_id, term: r.term, meaning: r.meaning, box: r.box, correct: r.correct, wrong: r.wrong, lastSeen: t(r.last_seen) })
-function check<T>(r: { data: T | null; error: { message: string } | null }): NonNullable<T> {
-  if (r.error) throw new Error(humanize(r.error.message))
-  return r.data as NonNullable<T>
-}
-function humanize(m: string) {
-  if (/invalid login credentials/i.test(m)) return "Login yoki parol noto'g'ri"
-  if (/banned/i.test(m)) return 'Akkauntingiz bloklangan'
-  if (/already registered|already exists/i.test(m)) return 'Bu login band'
-  if (/words_unique_term|duplicate key/i.test(m)) return "Bu so'z lug'atda allaqachon bor"
-  if (/blocked|forbidden|row-level/i.test(m)) return "Ruxsat yo'q"
-  return m
-}
 
 /* ---------- load ---------- */
 export async function loadAll() {
-  const { data: { session } } = await supa.auth.getSession()
-  if (!session) return set({ ready: true, me: null, decks: [], words: [], activity: {}, battles: [] })
-  const uid = session.user.id
-  const [p, d, w, a, b] = await Promise.all([
-    supa.from('profiles').select('*').eq('id', uid).single(),
-    supa.from('decks').select('*').eq('owner_id', uid).order('created_at', { ascending: false }),
-    supa.from('words').select('*').eq('owner_id', uid).order('created_at', { ascending: false }),
-    supa.from('activity').select('*').eq('user_id', uid),
-    supa.from('battles').select('winner').eq('status', 'done').or(`host.eq.${uid},guest.eq.${uid}`),
-  ])
-  if (!p.data || p.data.blocked) {
-    await supa.auth.signOut()
-    return set({ ready: true, me: null })
+  if (!token) return set({ ready: true, me: null })
+  try {
+    const r = await api<Row>('/me')
+    set({
+      ready: true,
+      me: mapUser(r.user),
+      decks: r.decks.map(mapDeck),
+      words: r.words.map(mapWord),
+      activity: Object.fromEntries(r.activity.map((x: Row) => [x.day, { a: x.answers, c: x.correct }])),
+      battles: r.battles,
+    })
+  } catch {
+    set({ ready: true })
   }
-  set({
-    ready: true,
-    me: mapUser(p.data),
-    decks: (d.data ?? []).map(mapDeck),
-    words: (w.data ?? []).map(mapWord),
-    activity: Object.fromEntries((a.data ?? []).map((x) => [x.day, { a: x.answers, c: x.correct }])),
-    battles: (b.data ?? []).map((x) => ({ won: x.winner == null ? null : x.winner === uid })),
-  })
 }
-supa.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') set({ me: null, decks: [], words: [], activity: {}, battles: [] }) })
 
 /* ---------- auth ---------- */
+async function enter(path: string, username: string, pw: string) {
+  const r = await api<{ token: string }>(path, 'POST', { username, password: pw })
+  setToken(r.token)
+  await loadAll()
+}
 export async function register(username: string, pw: string) {
   username = username.trim().toLowerCase()
   if (!/^[a-z0-9_.]{3,20}$/.test(username)) throw new Error('Login 3–20 belgi: lotin harflari, raqam, _ yoki .')
   if (pw.length < 6) throw new Error("Parol kamida 6 belgi bo'lsin")
-  const { data: taken } = await supa.rpc('username_taken', { p_username: username })
-  if (taken) throw new Error('Bu login band')
-  const r = await supa.auth.signUp({ email: `${username}@${EMAIL_DOMAIN}`, password: pw, options: { data: { username } } })
-  check(r)
-  if (!r.data.session) throw new Error("Supabase'da email tasdiqlashni o'chiring (README)")
-  await loadAll()
+  await enter('/auth/register', username, pw)
 }
-export async function login(username: string, pw: string) {
-  const { error } = await supa.auth.signInWithPassword({ email: `${username.trim().toLowerCase()}@${EMAIL_DOMAIN}`, password: pw })
-  if (error) throw new Error(humanize(error.message))
-  await loadAll()
-  if (!db.me) throw new Error('Akkauntingiz bloklangan')
-}
-export const logout = () => supa.auth.signOut()
+export const login = (username: string, pw: string) => enter('/auth/login', username, pw)
+export function logout() { setToken(null); set({ me: null, decks: [], words: [], activity: {}, battles: [] }) }
 
 /* ---------- decks & words ---------- */
 export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -108,40 +105,54 @@ export function parseBulk(text: string) {
 }
 
 export async function createDeck(name: string, src: string, tgt: string) {
-  const r = mapDeck(check(await supa.from('decks').insert({ name, src, tgt }).select().single()))
+  const r = mapDeck(await api('/decks', 'POST', { name, src, tgt }))
   set({ decks: [r, ...db.decks] })
   return r.id
 }
 export async function updateDeck(id: string, patch: { name: string; src: string; tgt: string }) {
-  const r = mapDeck(check(await supa.from('decks').update(patch).eq('id', id).select().single()))
+  const r = mapDeck(await api(`/decks/${id}`, 'PATCH', patch))
   set({ decks: db.decks.map((d) => (d.id === id ? r : d)) })
 }
 export async function deleteDeck(id: string) {
-  check(await supa.from('decks').delete().eq('id', id))
+  await api(`/decks/${id}`, 'DELETE')
   set({ decks: db.decks.filter((d) => d.id !== id), words: db.words.filter((w) => w.deckId !== id) })
 }
 export async function addWords(deckId: string, items: { term: string; meaning: string }[]) {
-  const rows = check(await supa.from('words').insert(items.map((i) => ({ deck_id: deckId, term: i.term.trim(), meaning: i.meaning.trim() }))).select())
+  const rows = await api<Row[]>(`/decks/${deckId}/words`, 'POST', { items })
   set({ words: [...rows.map(mapWord), ...db.words] })
 }
 export async function editWord(id: string, term: string, meaning: string) {
-  const r = mapWord(check(await supa.from('words').update({ term: term.trim(), meaning: meaning.trim() }).eq('id', id).select().single()))
+  const r = mapWord(await api(`/words/${id}`, 'PATCH', { term, meaning }))
   set({ words: db.words.map((w) => (w.id === id ? r : w)) })
 }
 export async function deleteWord(id: string) {
-  check(await supa.from('words').delete().eq('id', id))
+  await api(`/words/${id}`, 'DELETE')
   set({ words: db.words.filter((w) => w.id !== id) })
 }
 export async function setGoal(g: number) {
-  check(await supa.from('profiles').update({ daily_goal: g }).eq('id', db.me!.id))
+  await api('/me', 'PATCH', { daily_goal: g })
   set({ me: { ...db.me!, dailyGoal: g } })
 }
 
-/* ---------- practice: server decides correctness ---------- */
+/* ---------- sharing ---------- */
+export const shareDeck = (id: string) => api<{ code: string }>(`/decks/${id}/share`, 'POST')
+export type SharedDeck = { name: string; src: string; tgt: string; owner: string; words: number; sample: { term: string; meaning: string }[] }
+export const peekShared = (code: string) => api<SharedDeck>(`/shared/${encodeURIComponent(code.trim())}`)
+export async function importShared(code: string) {
+  const r = await api<{ deck: Row; words: Row[] }>(`/shared/${encodeURIComponent(code.trim())}/import`, 'POST')
+  set({ decks: [mapDeck(r.deck), ...db.decks], words: [...r.words.map(mapWord), ...db.words] })
+  return r.deck.id as string
+}
+export async function importBattleMistakes(battleId: string, deckId: string) {
+  const rows = await api<Row[]>(`/battles/${battleId}/import`, 'POST', { deckId })
+  set({ words: [...rows.map(mapWord), ...db.words] })
+  return rows.length
+}
+
+/* ---------- practice: the server decides correctness ---------- */
 export async function record(wordId: string, mode: string, answer?: string, known?: boolean) {
-  const r = await supa.rpc('practice_answer', { p_word: wordId, p_mode: mode, p_answer: answer ?? null, p_known: known ?? null })
-  if (r.error) return
-  const ok = (r.data as { ok: boolean }).ok
+  let ok: boolean
+  try { ok = (await api<{ ok: boolean }>('/practice', 'POST', { wordId, mode, answer, known })).ok } catch { return }
   const day = today()
   const cur = db.activity[day] ?? { a: 0, c: 0 }
   set({

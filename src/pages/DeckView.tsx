@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { addWords, deleteDeck, deleteWord, editWord, findDup, norm, parseBulk, updateDeck, useDB, useMe, type Word } from '../lib/store'
+import { addWords, deleteDeck, shareDeck, deleteWord, editWord, findDup, norm, parseBulk, updateDeck, useDB, useMe, type Word } from '../lib/store'
 import { Flag, langName, speak } from '../lib/langs'
 import { Empty, Header, Icon, Sheet } from '../components/ui'
 import { MODES } from './Home'
+import { GAMES } from './Games'
 import { LangPills } from './Decks'
 
 export default function DeckView() {
@@ -20,6 +21,8 @@ export default function DeckView() {
   const [edit, setEdit] = useState<Word | null>(null)
   const [settings, setSettings] = useState(false)
   const [q, setQ] = useState('')
+  const [share, setShare] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const [dName, setDName] = useState(deck?.name ?? '')
   const [dSrc, setDSrc] = useState(deck?.src ?? 'de')
   const [dTgt, setDTgt] = useState(deck?.tgt ?? 'uz')
@@ -67,7 +70,7 @@ export default function DeckView() {
 
   return (
     <>
-      <Header back="/decks" right={<button className="icon-btn" onClick={() => { setDName(deck.name); setDSrc(deck.src); setDTgt(deck.tgt); setSettings(true) }} aria-label="Sozlash"><Icon n="edit" s={18} /></button>} />
+      <Header back="/decks" right={<div className="flex gap-2"><button className="icon-btn" aria-label="Ulashish" onClick={() => shareDeck(deck.id).then((r) => { setCopied(false); setShare(r.code) }, (x) => alert(x.message))}><Icon n="link" s={18} /></button><button className="icon-btn" onClick={() => { setDName(deck.name); setDSrc(deck.src); setDTgt(deck.tgt); setSettings(true) }} aria-label="Sozlash"><Icon n="edit" s={18} /></button></div>} />
       <div className="flex items-center gap-3 mb-1">
         <span className="flex -space-x-3"><Flag code={deck.src} size={36} /><Flag code={deck.tgt} size={36} /></span>
         <span className="label">{langName(deck.src)} → {langName(deck.tgt)}</span>
@@ -77,8 +80,8 @@ export default function DeckView() {
 
       {words.length >= 2 && (
         <div className="flex gap-2 overflow-x-auto -mx-4 px-4 py-4 no-scrollbar">
-          {MODES.map((m) => (
-            <Link key={m.id} to={`/play/${m.id}/${deck.id}`} className="shrink-0 flex items-center gap-2 h-11 pl-2 pr-4 rounded-full bg-white border border-line hover:bg-soft text-sm font-semibold">
+          {[...MODES.map((m) => ({ ...m, to: `/play/${m.id}/${deck.id}` })), ...GAMES.filter((g) => words.length >= g.min).map((g) => ({ ...g, to: `/game/${g.id}/${deck.id}` }))].map((m) => (
+            <Link key={m.id} to={m.to} className="shrink-0 flex items-center gap-2 h-11 pl-2 pr-4 rounded-full bg-white border border-line hover:bg-soft text-sm font-semibold">
               <span className="size-8 rounded-full bg-soft grid place-items-center"><Icon n={m.n} s={16} /></span>{m.t}
             </Link>
           ))}
@@ -142,6 +145,12 @@ export default function DeckView() {
           <input className="input" value={edit.meaning} onChange={(e) => setEdit({ ...edit, meaning: e.target.value })} />
           <button className="btn-dark w-full" disabled={!edit.term.trim() || !edit.meaning.trim()}>Saqlash</button>
         </form>}
+      </Sheet>
+
+      <Sheet open={!!share} onClose={() => setShare(null)} title="Lug'atni ulashish">
+        <p className="text-sm text-mute text-center">Do'stingiz shu kod yoki havola orqali lug'atingiz nusxasini oladi. Sizning lug'atingiz o'zgarmaydi.</p>
+        <p className="text-4xl font-extrabold tracking-[.2em] text-center my-6">{share}</p>
+        <button className="btn-dark w-full" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/import?code=${share}`); setCopied(true) }}><Icon n="copy" s={18} />{copied ? 'Nusxalandi' : 'Havolani nusxalash'}</button>
       </Sheet>
 
       <Sheet open={settings} onClose={() => setSettings(false)} title="Lug'at sozlamalari">

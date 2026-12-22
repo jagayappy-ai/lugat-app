@@ -1,32 +1,37 @@
 # Lug'at
 
-So'z yodlash veb-ilovasi: React + Vite + TypeScript + Tailwind + PWA, backend — Supabase.
+So'z yodlash veb-ilovasi. Frontend: React + Vite + TypeScript + Tailwind + PWA. Backend: o'zimizniki — Node.js + Express + PostgreSQL (`server/`), Vercel'da `api/` funksiyasi sifatida ishlaydi.
 
-## Ishga tushirish
+## Imkoniyatlar
+- Login + parol (parol scrypt bilan xeshlanadi, imzolangan token)
+- Lug'atlar: yaratish, tahrirlash, ko'p so'zni birdan joylash, takrorni aniqlash, talaffuz
+- Lug'atni kod/havola orqali do'stga ulashish
+- Mashq: kartalar, 4 variant, juftlar, yozish, eshitib yozish
+- O'yinlar: Tezkor (60s kombo), To'g'rimi?, Harflardan yig', So'zni top, Xotira
+- Aqlli takrorlash (xato so'zlar ko'proq chiqadi), statistika, streak, kunlik maqsad
+- Battle: kod/havola orqali 2 kishi, ikkala lug'atdan teng savol, server soati bo'yicha taymer, jonli hisob, reyting, qayta o'yin, raqib so'zlarini o'z lug'atingizga qo'shish
+- Admin panel (`/admin`): statistika va grafik, foydalanuvchilar (qidiruv, filtr, bloklash, admin qilish, o'chirish), barcha lug'atlar bo'yicha kontent qidiruvi va o'chirish, battle'lar tarixi
+
+Hamma javob va ball serverda tekshiriladi; battle savolining to'g'ri javobi oldindan brauzerga yuborilmaydi.
+
+## Lokal ishga tushirish
 ```
-cp .env.example .env   # Supabase URL va anon key ni yozing
 npm install
-npm run dev
+npm run server      # API: http://localhost:8787 (DATABASE_URL bo'lmasa ichki PGlite, ./.data)
+npm run dev         # frontend: http://localhost:5173 (/api serverga proksi qilinadi)
+npm run test:server # API testlari
 ```
 
-## Supabase sozlash
-1. supabase.com da yangi loyiha yarating.
-2. **SQL Editor** → `supabase/migrations/0001_init.sql` faylini to'liq joylab **Run** bosing.
-3. **Authentication → Sign In / Providers → Email**: **Confirm email** ni o'chiring (login+parol bilan kirish uchun).
-4. **Project Settings → API**: `Project URL` va `anon public` kalitni `.env` ga (va Vercel → Settings → Environment Variables ga) yozing.
+## Muhit o'zgaruvchilari (`.env`, GitHub'ga yuklanmaydi)
+| Nom | Izoh |
+|---|---|
+| `DATABASE_URL` | PostgreSQL ulanishi (Vercel'da Neon integratsiyasi o'zi qo'yadi) |
+| `AUTH_SECRET` | token imzosi uchun kamida 32 belgili tasodifiy satr |
+| `ADMIN_USERNAMES` | ixtiyoriy, standart `yursunboyev` |
 
-## Admin akkaunt
-Parol hech qayerda saqlanmaydi — o'zingiz yaratasiz:
-1. Ilovada `yursunboyev` login va o'z parolingiz bilan ro'yxatdan o'ting
-   (yoki Supabase → **Authentication → Users → Add user**: email `yursunboyev@lugat.local`, parol, **Auto confirm** belgilangan).
-2. **SQL Editor** da:
-   ```sql
-   update public.profiles set role = 'admin' where username = 'yursunboyev';
-   ```
-3. Qayta kiring — `/admin` ochiladi.
+## Admin
+Parol hech qayerda saqlanmaydi. Ilovada `yursunboyev` login bilan **o'z parolingiz** bilan ro'yxatdan o'ting — hali admin bo'lmasa, bu akkaunt avtomatik admin bo'ladi.
+Boshqa foydalanuvchini admin qilish: admin panel → Foydalanuvchilar → "Admin qilish", yoki serverda `npm run make-admin -- <login>`.
 
-## Xavfsizlik
-- Barcha jadvallarda Row Level Security yoqilgan; foydalanuvchi faqat o'z ma'lumotini ko'radi.
-- Rol, bloklash, reyting, so'z darajasi va battle ballari faqat server funksiyalari orqali o'zgaradi.
-- Javoblar (mashq va battle) serverda tekshiriladi; battle savollarining to'g'ri javobi mijozga yuborilmaydi.
-- Bloklangan foydalanuvchining sessiyalari o'chiriladi va u hech qanday ma'lumotga kira olmaydi.
+## Deploy
+GitHub'ga har push'da Vercel avtomatik deploy qiladi. Jadvallar birinchi so'rovda o'zi yaratiladi.

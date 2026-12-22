@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { loadAll, supa, useDB, useMe } from '../lib/store'
+import { api, importBattleMistakes, loadAll, useDB, useMe } from '../lib/store'
 import { Flag } from '../lib/langs'
 import { Empty, Header, Icon } from '../components/ui'
 import { Options } from './Play'
@@ -9,13 +9,9 @@ type State = {
   id: string; code: string; status: 'waiting' | 'playing' | 'done'; idx: number; total: number; rematch: string | null
   my: number; opp: number; opponent: string | null; won: boolean | null; remaining_ms: number | null; starts_in_ms: number
   term: string | null; options: string[] | null; mine: boolean; answered: boolean; opp_answered: boolean
+  review: { idx: number; term: string; answer: string; choice: string | null; correct: boolean; theirs: boolean }[]
 }
 const err = (e: unknown) => alert((e as Error).message)
-async function rpc<T>(fn: string, args: object): Promise<T> {
-  const r = await supa.rpc(fn, args)
-  if (r.error) throw new Error(r.error.message)
-  return r.data as T
-}
 
 export default function BattlePage() {
   const me = useMe()!
@@ -30,11 +26,11 @@ export default function BattlePage() {
 
   async function create() {
     setBusy(true)
-    try { setBattleId((await rpc<{ id: string }>('create_battle', { p_deck: deckId })).id) } catch (e) { err(e) } finally { setBusy(false) }
+    try { setBattleId((await api<State>('/battles', 'POST', { deckId })).id) } catch (e) { err(e) } finally { setBusy(false) }
   }
   async function joinCode() {
     setBusy(true)
-    try { setBattleId((await rpc<{ id: string }>('join_battle', { p_code: join, p_deck: deckId })).id); setSp({}) } catch (e) { err(e) } finally { setBusy(false) }
+    try { setBattleId((await api<State>('/battles/join', 'POST', { code: join, deckId })).id); setSp({}) } catch (e) { err(e) } finally { setBusy(false) }
   }
 
   return (
@@ -82,7 +78,7 @@ export default function BattlePage() {
 
 function Leaderboard({ meId }: { meId: string }) {
   const [rows, setRows] = useState<{ id: string; username: string; rating: number; wins: number; games: number }[] | null>(null)
-  useEffect(() => { supa.rpc('leaderboard').then((r) => setRows(r.data ?? [])) }, [])
+  useEffect(() => { api<NonNullable<typeof rows>>('/leaderboard').then(setRows, (e) => { err(e); setRows([]) }) }, [])
   if (!rows) return <p className="text-mute text-center py-8">Yuklanmoqda…</p>
   return (
     <div className="card divide-y divide-line">
@@ -97,61 +93,58 @@ function Leaderboard({ meId }: { meId: string }) {
   )
 }
 
-function Game({ id, onExit, onSwitch }: { id: string; deckId: string; onExit: () => void; onSwitch: (id: string) => void }) {
+function Game({ id, deckId, onExit, onSwitch }: { id: string; deckId: string; onExit: () => void; onSwitch: (id: string) => void }) {
   const [s, setS] = useState<State | null>(null)
   const [left, setLeft] = useState(10)
   const [startIn, setStartIn] = useState(0)
   const [picked, setPicked] = useState<{ idx: number; choice: string; answer?: string } | null>(null)
-  const [review, setReview] = useState<{ idx: number; term: string; answer: string; choice: string | null; correct: boolean }[]>([])
   const [copied, setCopied] = useState(false)
+  const [imported, setImported] = useState<number | null>(null)
   const deadline = useRef(0)
-  const ticked = useRef(-1)
 
-  const refresh = useCallback(async () => {
-    try {
-      const st = await rpc<State>('battle_state', { p_id: id })
-      setS(st)
-      if (st.remaining_ms != null) deadline.current = Date.now() + st.remaining_ms
-      setStartIn(st.starts_in_ms)
-      if (st.status === 'done') setReview(await rpc('battle_review', { p_id: id }))
-    } catch (e) { err(e) }
-  }, [id])
+  const apply = useCallback((st: State) => {
+    setS(st)
+    if (st.remaining_ms != null) deadline.current = Date.now() + st.remaining_ms
+    setStartIn(st.starts_in_ms)
+  }, [])
+  const refresh = useCallback(() => api<State>(`/battles/${id}`).then(apply, err), [id, apply])
 
-  // realtime: any change to this battle or its answers -> refetch state from the server
+  // live updates: poll the server (it owns the clock); faster while a round is running
   useEffect(() => {
-    refresh()
-    const ch = supa.channel('battle-' + id)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'battles', filter: `id=eq.${id}` }, refresh)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'battle_answers', filter: `battle_id=eq.${id}` }, refresh)
-      .subscribe()
-    return () => { supa.removeChannel(ch) }
-  }, [id, refresh])
+    let alive = true, timer = 0
+    const loop = async () => {
+      if (!alive) return
+      const st = await api<State>(`/battles/${id}`).catch(() => null)
+      if (!alive) return
+      if (st) apply(st)
+      const wait = !st ? 2000 : st.status === 'done' ? (st.rematch ? 4000 : 2500) : st.status === 'waiting' ? 1500 : 700
+      timer = window.setTimeout(loop, document.hidden ? Math.max(wait, 2000) : wait)
+    }
+    loop()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [id, apply])
 
-  // local countdown; when it runs out ask the server to advance
+  // local countdown only; the server owns the clock and advances rounds itself
   useEffect(() => {
     if (s?.status !== 'playing') return
     const t = setInterval(() => {
-      const ms = deadline.current - Date.now()
-      setLeft(Math.max(0, Math.min(10, Math.ceil(ms / 1000))))
+      setLeft(Math.max(0, Math.min(10, Math.ceil((deadline.current - Date.now()) / 1000))))
       setStartIn((x) => Math.max(0, x - 250))
-      if (ms <= 0 && ticked.current !== s.idx) {
-        ticked.current = s.idx
-        setTimeout(() => supa.rpc('battle_tick', { p_id: id }).then(refresh), 300)
-      }
     }, 250)
     return () => clearInterval(t)
-  }, [s?.status, s?.idx, id, refresh])
+  }, [s?.status, s?.idx])
 
   async function pick(o: string) {
     if (!s) return
     setPicked({ idx: s.idx, choice: o })
     try {
-      const r = await rpc<{ ok: boolean; answer: string }>('battle_answer', { p_id: id, p_idx: s.idx, p_choice: o })
+      const r = await api<{ ok: boolean; answer: string }>(`/battles/${id}/answer`, 'POST', { idx: s.idx, choice: o })
       setPicked({ idx: s.idx, choice: o, answer: r.answer })
+      refresh()
     } catch (e) { err(e) }
   }
   async function rematch() {
-    try { onSwitch((await rpc<{ id: string }>('battle_rematch', { p_id: id })).id) } catch (e) { err(e) }
+    try { onSwitch((await api<State>(`/battles/${id}/rematch`, 'POST')).id) } catch (e) { err(e) }
   }
 
   if (!s) return <p className="text-mute text-center py-8">Yuklanmoqda…</p>
@@ -164,7 +157,7 @@ function Game({ id, onExit, onSwitch }: { id: string; deckId: string; onExit: ()
         <p className="text-5xl font-extrabold tracking-[.18em] mt-2">{s.code}</p>
         <button className="btn-light mt-5 !h-11 text-sm" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true) }}><Icon n="copy" s={16} />{copied ? 'Nusxalandi' : 'Havolani nusxalash'}</button>
         <div className="flex items-center justify-center gap-2 mt-8 text-mute text-sm"><span className="size-2 rounded-full bg-ink animate-pulse" />Raqib kutilmoqda…</div>
-        <button className="text-sm font-semibold underline underline-offset-4 mt-6" onClick={() => supa.rpc('cancel_battle', { p_id: id }).then(onExit)}>Bekor qilish</button>
+        <button className="text-sm font-semibold underline underline-offset-4 mt-6" onClick={() => api(`/battles/${id}`, 'DELETE').then(onExit, err)}>Bekor qilish</button>
       </div>
     )
   }
@@ -177,7 +170,8 @@ function Game({ id, onExit, onSwitch }: { id: string; deckId: string; onExit: ()
   )
 
   if (s.status === 'done') {
-    const mistakes = review.filter((r) => !r.correct)
+    const mistakes = s.review.filter((r) => !r.correct)
+    const theirs = mistakes.filter((r) => r.theirs)
     return (
       <>
         <div className="card p-8 text-center mb-3"><p className="label">Natija</p><p className="text-4xl font-extrabold tracking-tight mt-2">{s.won == null ? 'Durang' : s.won ? "Siz g'olib!" : `${s.opponent} g'olib`}</p></div>
@@ -192,7 +186,12 @@ function Game({ id, onExit, onSwitch }: { id: string; deckId: string; onExit: ()
           ))}</div>
         </>}
         {s.rematch && <p className="text-sm text-center text-mute mt-5">Raqib qayta o'ynashni taklif qildi</p>}
-        <div className="grid grid-cols-2 gap-2 mt-4">
+        {theirs.length > 0 && (
+          <button className="btn-light w-full mt-4" disabled={imported != null} onClick={() => importBattleMistakes(id, deckId).then((n) => setImported(n), err)}>
+            <Icon n="plus" s={18} />{imported == null ? `Raqibning ${theirs.length} ta so'zini lug'atimga qo'shish` : `${imported} ta so'z qo'shildi`}
+          </button>
+        )}
+        <div className="grid grid-cols-2 gap-2 mt-2">
           <button className="btn-light" onClick={onExit}>Chiqish</button>
           <button className="btn-dark" onClick={rematch}>Qayta o'ynash</button>
         </div>

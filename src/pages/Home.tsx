@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { logout, streak, today, useDB, useMe } from '../lib/store'
 import { Flag } from '../lib/langs'
 import { Empty, Icon } from '../components/ui'
+import { GAMES } from './Games'
 
 export const MODES = [
   { id: 'cards', t: 'Kartalar', d: 'Aylantirib eslang', n: 'cards' },
@@ -72,6 +73,22 @@ export default function Home() {
           </div>
         </>
       )}
+
+      {words.length >= 2 && <>
+        <div className="flex items-center justify-between mt-8 mb-3">
+          <h3 className="text-lg font-bold">O'yinlar</h3>
+          <span className="label">rekordlaringizni yangilang</span>
+        </div>
+        <div className="space-y-2">
+          {GAMES.map((g) => (
+            <Link key={g.id} to={`/game/${g.id}/all`} className={`card flex items-center gap-4 p-4 pr-5 hover:border-ink/30 transition ${words.length < g.min ? 'opacity-40 pointer-events-none' : ''}`}>
+              <span className="size-12 rounded-2xl bg-ink text-white grid place-items-center shrink-0"><Icon n={g.n} /></span>
+              <div className="flex-1 min-w-0"><p className="font-bold">{g.t}</p><p className="text-sm text-mute truncate">{g.d}</p></div>
+              <span className="rotate-180 text-mute"><Icon n="back" s={18} /></span>
+            </Link>
+          ))}
+        </div>
+      </>}
 
       {decks.length > 0 && <>
         <div className="flex items-center justify-between mt-8 mb-3">

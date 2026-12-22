@@ -48,7 +48,7 @@ export default function Decks() {
 
   return (
     <>
-      <Header right={<button className="btn-dark !h-11 !px-5" onClick={() => setOpen(true)}><Icon n="plus" s={18} /> Yangi</button>} />
+      <Header right={<div className="flex gap-2"><Link to="/import" className="btn-light !h-11 !px-4 text-sm"><Icon n="copy" s={16} /> Kod bilan</Link><button className="btn-dark !h-11 !px-5" onClick={() => setOpen(true)}><Icon n="plus" s={18} /> Yangi</button></div>} />
       <h1 className="text-[34px] font-extrabold tracking-tight leading-tight mb-1">Lug'atlar</h1>
       <p className="text-mute mb-6">So'zlaringizni to'plamlarga ajrating.</p>
 
