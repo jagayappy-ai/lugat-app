@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { uid, update, useDB, useMe } from '../lib/store'
+import { createDeck, useDB, useMe } from '../lib/store'
 import { Flag, langName } from '../lib/langs'
 import { Empty, Header, Icon, LangSheet, Sheet } from '../components/ui'
 
@@ -37,12 +37,13 @@ export default function Decks() {
   const [src, setSrc] = useState('de')
   const [tgt, setTgt] = useState('uz')
 
-  function create(e: React.FormEvent) {
+  async function create(e: React.FormEvent) {
     e.preventDefault()
-    const id = uid()
-    update((d) => { d.decks.unshift({ id, ownerId: me.id, name: name.trim() || `${langName(src)} so'zlari`, src, tgt, createdAt: Date.now() }) })
-    setOpen(false); setName('')
-    nav(`/decks/${id}`)
+    try {
+      const id = await createDeck(name.trim() || `${langName(src)} so'zlari`, src, tgt)
+      setOpen(false); setName('')
+      nav(`/decks/${id}`)
+    } catch (x) { alert((x as Error).message) }
   }
 
   return (

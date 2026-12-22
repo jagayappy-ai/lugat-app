@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { findDup, newWord, norm, parseBulk, update, useDB, useMe, type Word } from '../lib/store'
+import { addWords, deleteDeck, deleteWord, editWord, findDup, norm, parseBulk, updateDeck, useDB, useMe, type Word } from '../lib/store'
 import { Flag, langName, speak } from '../lib/langs'
 import { Empty, Header, Icon, Sheet } from '../components/ui'
 import { MODES } from './Home'
@@ -27,14 +27,16 @@ export default function DeckView() {
   const words = db.words.filter((w) => w.deckId === deck.id)
   const shown = q ? words.filter((w) => norm(w.term + ' ' + w.meaning).includes(norm(q))) : words
 
-  function add(e: React.FormEvent) {
+  async function add(e: React.FormEvent) {
     e.preventDefault()
     if (!term.trim() || !meaning.trim()) return
     const dup = findDup(deck!.id, term)
     if (dup) { setMsg(`“${dup.term}” allaqachon bor: ${dup.meaning}`); return }
-    update((d) => { d.words.unshift(newWord(deck!.id, term, meaning)) })
-    setTerm(''); setMeaning(''); setMsg('')
-    document.getElementById('term')?.focus()
+    try {
+      await addWords(deck!.id, [{ term, meaning }])
+      setTerm(''); setMeaning(''); setMsg('')
+      document.getElementById('term')?.focus()
+    } catch (x) { setMsg((x as Error).message) }
   }
 
   const preview = bulkText ? parseBulk(bulkText) : []
@@ -48,18 +50,19 @@ export default function DeckView() {
   })
   const okRows = rows.filter((r) => r.st === 'ok')
 
-  function importBulk() {
-    update((d) => { okRows.forEach((r) => d.words.unshift(newWord(deck!.id, r.p!.term, r.p!.meaning))) })
-    setMsg(`${okRows.length} ta so'z qo'shildi`)
-    setBulk(false); setBulkText('')
+  async function importBulk() {
+    try {
+      await addWords(deck!.id, okRows.map((r) => r.p!))
+      setMsg(`${okRows.length} ta so'z qo'shildi`)
+      setBulk(false); setBulkText('')
+    } catch (x) { alert((x as Error).message) }
   }
 
-  function saveEdit(e: React.FormEvent) {
+  async function saveEdit(e: React.FormEvent) {
     e.preventDefault()
     if (!edit) return
     if (findDup(deck!.id, edit.term, edit.id)) { alert("Bu so'z lug'atda allaqachon bor"); return }
-    update((d) => { const w = d.words.find((x) => x.id === edit.id); if (w) { w.term = edit.term.trim(); w.meaning = edit.meaning.trim() } })
-    setEdit(null)
+    try { await editWord(edit.id, edit.term, edit.meaning); setEdit(null) } catch (x) { alert((x as Error).message) }
   }
 
   return (
@@ -112,7 +115,7 @@ export default function DeckView() {
             <span className="flex gap-0.5 mr-1" title={`Daraja ${w.box}/5`}>{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-1 h-4 rounded-full ${i <= w.box ? 'bg-ink' : 'bg-line'}`} />)}</span>
             <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => speak(w.term, deck.src)} aria-label="Talaffuz"><Icon n="sound" s={18} /></button>
             <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => setEdit({ ...w })} aria-label="Tahrirlash"><Icon n="edit" s={18} /></button>
-            <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => confirm(`“${w.term}” o'chirilsinmi?`) && update((d) => { d.words = d.words.filter((x) => x.id !== w.id) })} aria-label="O'chirish"><Icon n="trash" s={18} /></button>
+            <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => confirm(`“${w.term}” o'chirilsinmi?`) && deleteWord(w.id).catch((x) => alert(x.message))} aria-label="O'chirish"><Icon n="trash" s={18} /></button>
           </div>
         ))}
       </div>
@@ -145,8 +148,8 @@ export default function DeckView() {
         <div className="space-y-4">
           <input className="input" value={dName} onChange={(e) => setDName(e.target.value)} />
           <LangPills src={dSrc} tgt={dTgt} setSrc={setDSrc} setTgt={setDTgt} recent={[]} />
-          <button className="btn-dark w-full" onClick={() => { update((d) => { const x = d.decks.find((y) => y.id === deck.id)!; x.name = dName.trim() || x.name; x.src = dSrc; x.tgt = dTgt }); setSettings(false) }}>Saqlash</button>
-          <button className="btn-light w-full !text-red-600" onClick={() => { if (confirm("Lug'at va undagi barcha so'zlar o'chirilsinmi?")) { update((d) => { d.decks = d.decks.filter((x) => x.id !== deck.id); d.words = d.words.filter((w) => w.deckId !== deck.id) }); nav('/decks') } }}>Lug'atni o'chirish</button>
+          <button className="btn-dark w-full" onClick={() => updateDeck(deck.id, { name: dName.trim() || deck.name, src: dSrc, tgt: dTgt }).then(() => setSettings(false), (x) => alert(x.message))}>Saqlash</button>
+          <button className="btn-light w-full !text-red-600" onClick={() => { if (confirm("Lug'at va undagi barcha so'zlar o'chirilsinmi?")) { deleteDeck(deck.id).then(() => nav('/decks'), (x) => alert(x.message)) } }}>Lug'atni o'chirish</button>
         </div>
       </Sheet>
     </>

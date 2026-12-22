@@ -31,8 +31,8 @@ export default function Play() {
   const meta = MODES.find((m) => m.id === mode)!
   const finished = mode === 'match' ? i > 0 : i >= set.length
 
-  const answer = (w: W, ok: boolean) => {
-    record(w.id, ok)
+  const answer = (w: W, ok: boolean, input?: string) => {
+    record(w.id, mode, input, mode === "cards" ? ok : undefined)
     if (ok) setRight((r) => r + 1)
     else setWrong((x) => (x.some((y) => y.id === w.id) ? x : [...x, w]))
   }
@@ -71,15 +71,15 @@ export default function Play() {
     <>
       <Header back right={<span className="text-sm font-semibold text-mute">{mode === 'match' ? meta.t : `${i + 1} / ${set.length}`}</span>} />
       {mode !== 'match' && <div className="h-1.5 rounded-full bg-line overflow-hidden mb-6"><div className="h-full bg-ink transition-all" style={{ width: (i / set.length) * 100 + '%' }} /></div>}
-      {mode === 'cards' && <Cards key={w.id + round} w={w} onDone={(ok) => { answer(w, ok); next() }} />}
-      {mode === 'choice' && <Choice key={w.id + round} w={w} pool={pool} onDone={(ok) => { answer(w, ok); next() }} />}
-      {(mode === 'write' || mode === 'listen') && <Write key={w.id + round} w={w} listen={mode === 'listen'} onDone={(ok) => { answer(w, ok); next() }} />}
+      {mode === 'cards' && <Cards key={w.id + round} w={w} onDone={(ok, inp) => { answer(w, ok, inp); next() }} />}
+      {mode === 'choice' && <Choice key={w.id + round} w={w} pool={pool} onDone={(ok, inp) => { answer(w, ok, inp); next() }} />}
+      {(mode === 'write' || mode === 'listen') && <Write key={w.id + round} w={w} listen={mode === 'listen'} onDone={(ok, inp) => { answer(w, ok, inp); next() }} />}
       {mode === 'match' && <Match key={round} set={set} onAnswer={answer} onDone={() => setI(1)} />}
     </>
   )
 }
 
-function Cards({ w, onDone }: { w: W; onDone: (ok: boolean) => void }) {
+function Cards({ w, onDone }: { w: W; onDone: (ok: boolean, input?: string) => void }) {
   const [flip, setFlip] = useState(false)
   return (
     <>
@@ -117,7 +117,7 @@ export function Options({ opts, correct, onPick, picked }: { opts: string[]; cor
   )
 }
 
-function Choice({ w, pool, onDone }: { w: W; pool: W[]; onDone: (ok: boolean) => void }) {
+function Choice({ w, pool, onDone }: { w: W; pool: W[]; onDone: (ok: boolean, input?: string) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
   const opts = useMemo(() => {
     const others = shuffle([...new Set(pool.filter((x) => x.meaning !== w.meaning).map((x) => x.meaning))]).slice(0, 3)
@@ -130,19 +130,19 @@ function Choice({ w, pool, onDone }: { w: W; pool: W[]; onDone: (ok: boolean) =>
         <p className="text-[32px] font-extrabold tracking-tight mt-2 break-words">{w.term}</p>
         <button className="icon-btn mx-auto mt-4" onClick={() => speak(w.term, w.lang)}><Icon n="sound" /></button>
       </div>
-      <Options opts={opts} correct={w.meaning} picked={picked} onPick={(o) => { setPicked(o); setTimeout(() => onDone(o === w.meaning), o === w.meaning ? 650 : 1400) }} />
+      <Options opts={opts} correct={w.meaning} picked={picked} onPick={(o) => { setPicked(o); setTimeout(() => onDone(o === w.meaning, o), o === w.meaning ? 650 : 1400) }} />
     </>
   )
 }
 
-function Write({ w, listen, onDone }: { w: W; listen: boolean; onDone: (ok: boolean) => void }) {
+function Write({ w, listen, onDone }: { w: W; listen: boolean; onDone: (ok: boolean, input?: string) => void }) {
   const [v, setV] = useState('')
   const [res, setRes] = useState<boolean | null>(null)
   const target = listen ? w.term : w.meaning
   useEffect(() => { if (listen) setTimeout(() => speak(w.term, w.lang), 250) }, [listen, w])
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (res != null) return onDone(res)
+    if (res != null) return onDone(res, v)
     setRes(isRight(v, target))
   }
   return (
@@ -157,14 +157,14 @@ function Write({ w, listen, onDone }: { w: W; listen: boolean; onDone: (ok: bool
       <input className={`input text-center !text-lg ${res === true ? '!border-ink' : res === false ? '!border-red-300' : ''}`} value={v} onChange={(e) => setV(e.target.value)} readOnly={res != null} autoFocus autoCapitalize="none" autoComplete="off" placeholder="Javob" />
       {res != null && <p className={`text-center mt-3 font-semibold ${res ? '' : 'text-red-600'}`}>{res ? "To'g'ri!" : `To'g'ri javob: ${target}`}</p>}
       <div className="grid grid-cols-2 gap-2 mt-5">
-        <button type="button" className="btn-light" onClick={() => (res == null ? setRes(false) : onDone(res))}>{res == null ? "Bilmayman" : 'Keyingi'}</button>
+        <button type="button" className="btn-light" onClick={() => (res == null ? setRes(false) : onDone(res, v))}>{res == null ? "Bilmayman" : 'Keyingi'}</button>
         <button className="btn-dark" disabled={res == null && !v.trim()}>{res == null ? 'Tekshirish' : 'Davom'}</button>
       </div>
     </form>
   )
 }
 
-function Match({ set, onAnswer, onDone }: { set: W[]; onAnswer: (w: W, ok: boolean) => void; onDone: () => void }) {
+function Match({ set, onAnswer, onDone }: { set: W[]; onAnswer: (w: W, ok: boolean, input?: string) => void; onDone: () => void }) {
   const right = useMemo(() => shuffle(set), [set])
   const [sel, setSel] = useState<string | null>(null)
   const [done, setDone] = useState<string[]>([])
@@ -176,11 +176,11 @@ function Match({ set, onAnswer, onDone }: { set: W[]; onAnswer: (w: W, ok: boole
     if (id === sel) {
       const nd = [...done, id]
       setDone(nd); setSel(null)
-      if (!missed.includes(id)) onAnswer(w, true)
+      if (!missed.includes(id)) onAnswer(w, true, w.meaning)
       if (nd.length === set.length) setTimeout(onDone, 400)
     } else {
       setBad(id); setTimeout(() => setBad(null), 500)
-      if (!missed.includes(sel)) { setMissed([...missed, sel]); onAnswer(w, false) }
+      if (!missed.includes(sel)) { setMissed([...missed, sel]); onAnswer(w, false, set.find((x) => x.id === id)!.meaning) }
     }
   }
   const cls = (on: boolean, off: boolean, err = false) => `card min-h-16 px-4 py-3 text-sm font-semibold text-left transition ${off ? 'opacity-0 pointer-events-none' : on ? 'bg-ink text-white border-ink' : err ? 'border-red-300 bg-red-50' : 'hover:border-ink/30'}`

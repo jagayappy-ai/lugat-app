@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { streak, today, update, useDB, useMe } from '../lib/store'
+import { setGoal, streak, today, useDB, useMe } from '../lib/store'
 import { Header, Icon, Sheet, Stat } from '../components/ui'
 
 const DAYS = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh']
@@ -10,13 +10,13 @@ export default function Stats() {
   const [goalOpen, setGoalOpen] = useState(false)
   const ids = new Set(db.decks.filter((d) => d.ownerId === me.id).map((d) => d.id))
   const words = db.words.filter((w) => ids.has(w.deckId))
-  const act = db.activity[me.id] ?? {}
+  const act = db.activity
   const all = Object.values(act).reduce((s, x) => ({ a: s.a + x.a, c: s.c + x.c }), { a: 0, c: 0 })
-  const goal = db.goals[me.id] ?? 20
+  const goal = me.dailyGoal
   const days = [...Array(14)].map((_, k) => { const d = new Date(); d.setDate(d.getDate() - 13 + k); return { d, v: act[today(d)] ?? { a: 0, c: 0 } } })
   const max = Math.max(goal, ...days.map((x) => x.v.a))
   const hard = words.filter((w) => w.wrong > 0).sort((a, b) => b.wrong / (b.wrong + b.correct) - a.wrong / (a.wrong + a.correct) || b.wrong - a.wrong).slice(0, 6)
-  const mine = db.battles.filter((b) => b.userId === me.id)
+  const mine = db.battles
 
   return (
     <>
@@ -61,7 +61,7 @@ export default function Stats() {
       <Sheet open={goalOpen} onClose={() => setGoalOpen(false)} title="Kunlik maqsad">
         <p className="text-sm text-mute mb-4">Kuniga nechta javob berishni xohlaysiz?</p>
         {[10, 20, 30, 50, 100].map((g) => (
-          <button key={g} onClick={() => { update((d) => { d.goals[me.id] = g }); setGoalOpen(false) }} className={`w-full flex items-center h-14 px-5 rounded-full mb-2 font-semibold ${g === goal ? 'bg-ink text-white' : 'bg-soft hover:bg-line/60'}`}>
+          <button key={g} onClick={() => { setGoal(g).catch((x) => alert(x.message)); setGoalOpen(false) }} className={`w-full flex items-center h-14 px-5 rounded-full mb-2 font-semibold ${g === goal ? 'bg-ink text-white' : 'bg-soft hover:bg-line/60'}`}>
             <span className="flex-1 text-left">{g} ta javob</span>{g === goal && <Icon n="check" s={18} w={2.4} />}
           </button>
         ))}

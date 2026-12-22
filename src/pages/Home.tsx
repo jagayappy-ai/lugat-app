@@ -18,9 +18,9 @@ export default function Home() {
   const decks = db.decks.filter((d) => d.ownerId === me.id)
   const ids = new Set(decks.map((d) => d.id))
   const words = db.words.filter((w) => ids.has(w.deckId))
-  const act = db.activity[me.id] ?? {}
+  const act = db.activity
   const done = act[today()]?.a ?? 0
-  const goal = db.goals[me.id] ?? 20
+  const goal = me.dailyGoal
   const pct = Math.min(100, Math.round((done / goal) * 100))
 
   return (
