@@ -14,7 +14,7 @@ createRoot(document.getElementById('root')!).render(
 
 // Yangi versiya chiqqanda sahifani avtomatik yangilash
 if ('serviceWorker' in navigator) {
-  let reloaded = false
+  let reloaded = !navigator.serviceWorker.controller // birinchi kirishda qayta yuklamaymiz
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload() } })
   navigator.serviceWorker.getRegistration().then((r) => r?.update())
 }

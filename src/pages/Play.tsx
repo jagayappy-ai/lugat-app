@@ -103,13 +103,19 @@ function Cards({ w, onDone }: { w: W; onDone: (ok: boolean, input?: string) => v
 }
 
 export function Options({ opts, correct, onPick, picked }: { opts: string[]; correct: string; onPick: (o: string) => void; picked: string | null }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { const i = Number(e.key) - 1; if (picked == null && opts[i] != null) onPick(opts[i]) }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [opts, picked, onPick])
   return (
-    <div className="grid gap-2.5">
-      {opts.map((o) => {
-        const st = picked == null ? '' : o === correct ? 'bg-ink text-white border-ink' : o === picked ? 'border-red-300 bg-red-50 text-red-700' : 'opacity-50'
+    <div className="grid sm:grid-cols-2 gap-2.5">
+      {opts.map((o, i) => {
+        const st = picked == null ? 'hover:border-ink/40 hover:-translate-y-0.5' : o === correct ? 'bg-emerald-600 text-white border-emerald-600 bump' : o === picked ? 'border-red-400 bg-red-50 text-red-700 shake' : 'opacity-40'
         return (
-          <button key={o} disabled={picked != null} onClick={() => onPick(o)} className={`card text-left px-5 py-4 font-semibold flex items-center justify-between transition hover:border-ink/30 ${st}`}>
-            <span>{o}</span>{picked != null && o === correct && <Icon n="check" s={18} w={2.4} />}
+          <button key={o} disabled={picked != null} onClick={() => onPick(o)} className={`card text-left pl-3 pr-5 py-3.5 font-semibold flex items-center gap-3 transition ${st}`}>
+            <span className={`size-9 rounded-xl grid place-items-center text-sm font-bold shrink-0 ${picked != null && o === correct ? 'bg-white/20' : 'bg-soft'}`}>{picked != null && o === correct ? <Icon n="check" s={16} w={2.6} /> : String.fromCharCode(65 + i)}</span>
+            <span className="flex-1 break-words">{o}</span>
           </button>
         )
       })}
