@@ -20,7 +20,7 @@ export default defineConfig({
         start_url: '/',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
-      workbox: { navigateFallback: '/index.html', navigateFallbackDenylist: [/^\/api/] },
+      workbox: { skipWaiting: true, clientsClaim: true, cleanupOutdatedCaches: true, navigateFallback: '/index.html', navigateFallbackDenylist: [/^\/api/] },
     }),
   ],
   server: { proxy: { '/api': 'http://localhost:8787' } },
