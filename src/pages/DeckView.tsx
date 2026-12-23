@@ -21,6 +21,7 @@ export default function DeckView() {
   const [edit, setEdit] = useState<Word | null>(null)
   const [settings, setSettings] = useState(false)
   const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<'all' | 'new' | 'mid' | 'done'>('all')
   const [share, setShare] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [dName, setDName] = useState(deck?.name ?? '')
@@ -28,7 +29,10 @@ export default function DeckView() {
   const [dTgt, setDTgt] = useState(deck?.tgt ?? 'uz')
   if (!deck) return <Navigate to="/decks" replace />
   const words = db.words.filter((w) => w.deckId === deck.id)
-  const shown = q ? words.filter((w) => norm(w.term + ' ' + w.meaning).includes(norm(q))) : words
+  const lvl = (w: Word) => (w.box >= 4 ? 'done' : w.box > 0 ? 'mid' : 'new')
+  const cnt = { all: words.length, new: words.filter((w) => lvl(w) === 'new').length, mid: words.filter((w) => lvl(w) === 'mid').length, done: words.filter((w) => lvl(w) === 'done').length }
+  const pct = words.length ? Math.round((cnt.done / words.length) * 100) : 0
+  const shown = words.filter((w) => (filter === 'all' || lvl(w) === filter) && (!q || norm(w.term + ' ' + w.meaning).includes(norm(q))))
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
@@ -71,24 +75,34 @@ export default function DeckView() {
   return (
     <>
       <Header back="/decks" right={<div className="flex gap-2"><button className="icon-btn" aria-label="Ulashish" onClick={() => shareDeck(deck.id).then((r) => { setCopied(false); setShare(r.code) }, (x) => alert(x.message))}><Icon n="link" s={18} /></button><button className="icon-btn" onClick={() => { setDName(deck.name); setDSrc(deck.src); setDTgt(deck.tgt); setSettings(true) }} aria-label="Sozlash"><Icon n="edit" s={18} /></button></div>} />
-      <div className="flex items-center gap-3 mb-1">
-        <span className="flex -space-x-3"><Flag code={deck.src} size={36} /><Flag code={deck.tgt} size={36} /></span>
-        <span className="label">{langName(deck.src)} → {langName(deck.tgt)}</span>
+      <div className="card bg-ink text-white border-ink p-6 sm:p-7 rise">
+        <div className="flex items-center gap-3">
+          <span className="flex -space-x-3"><Flag code={deck.src} size={44} /><Flag code={deck.tgt} size={44} /></span>
+          <span className="text-white/60 text-sm font-medium">{langName(deck.src)} → {langName(deck.tgt)}</span>
+        </div>
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight mt-4 break-words">{deck.name}</h1>
+        <div className="flex items-end justify-between mt-5">
+          <p className="text-white/60 text-sm">{words.length} so'z · {cnt.done} yodlangan</p>
+          <p className="text-3xl font-extrabold">{pct}%</p>
+        </div>
+        <div className="h-2.5 rounded-full bg-white/15 mt-2 overflow-hidden"><div className="h-full bg-white rounded-full transition-all" style={{ width: pct + '%' }} /></div>
+        {words.length >= 4 && <Link to={`/play/choice/${deck.id}`} className="mt-5 h-13 rounded-full bg-white text-ink font-bold grid place-items-center hover:bg-white/90">Mashqni boshlash</Link>}
       </div>
-      <h1 className="text-[30px] font-extrabold tracking-tight leading-tight">{deck.name}</h1>
-      <p className="text-mute mt-1">{words.length} so'z · {words.filter((w) => w.box >= 4).length} yodlangan</p>
 
-      {words.length >= 2 && (
-        <div className="flex gap-2 overflow-x-auto -mx-4 px-4 py-4 no-scrollbar">
+      {words.length >= 2 && <>
+        <p className="font-bold mt-6 mb-2">Mashq va o'yinlar</p>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
           {[...MODES.map((m) => ({ ...m, to: `/play/${m.id}/${deck.id}` })), ...GAMES.filter((g) => words.length >= g.min).map((g) => ({ ...g, to: `/game/${g.id}/${deck.id}` }))].map((m) => (
-            <Link key={m.id} to={m.to} className="shrink-0 flex items-center gap-2 h-11 pl-2 pr-4 rounded-full bg-white border border-line hover:bg-soft text-sm font-semibold">
-              <span className="size-8 rounded-full bg-soft grid place-items-center"><Icon n={m.n} s={16} /></span>{m.t}
+            <Link key={m.id} to={m.to} className="card p-3 flex flex-col items-center text-center gap-2 hover:border-ink/40 hover:-translate-y-0.5 transition">
+              <span className="size-10 rounded-2xl bg-soft grid place-items-center"><Icon n={m.n} s={18} /></span>
+              <span className="text-xs font-semibold leading-tight">{m.t}</span>
             </Link>
           ))}
         </div>
-      )}
+      </>}
 
-      <form onSubmit={add} className="card p-4 mt-2 space-y-2.5">
+      <p className="font-bold mt-6 mb-2">So'z qo'shish</p>
+      <form onSubmit={add} className="card p-4 space-y-2.5">
         <div className="grid grid-cols-2 gap-2">
           <input id="term" className="input" placeholder={langName(deck.src)} value={term} onChange={(e) => { setTerm(e.target.value); setMsg('') }} />
           <input className="input" placeholder={langName(deck.tgt)} value={meaning} onChange={(e) => setMeaning(e.target.value)} />
@@ -100,8 +114,15 @@ export default function DeckView() {
         </div>
       </form>
 
+      {words.length > 0 && (
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar mt-6">
+          {([['all', 'Hammasi'], ['new', 'Yangi'], ['mid', "O'rganilmoqda"], ['done', 'Yodlangan']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setFilter(k)} className={`shrink-0 h-10 px-4 rounded-full text-sm font-semibold transition ${filter === k ? 'bg-ink text-white' : 'bg-white border border-line hover:bg-soft'}`}>{l} <span className={filter === k ? 'text-white/60' : 'text-mute'}>{cnt[k]}</span></button>
+          ))}
+        </div>
+      )}
       {words.length > 6 && (
-        <label className="flex items-center gap-2 h-12 rounded-full bg-white border border-line px-4 text-mute mt-5">
+        <label className="flex items-center gap-2 h-12 rounded-full bg-white border border-line px-4 text-mute mt-3">
           <Icon n="search" s={18} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="So'z qidirish" className="bg-transparent outline-none flex-1 text-ink" />
         </label>
@@ -109,13 +130,15 @@ export default function DeckView() {
 
       <div className="mt-4 space-y-2">
         {!words.length && <Empty title="Lug'at bo'sh" text="Yuqorida so'z qo'shing yoki ro'yxatni birdan joylang." />}
+        {words.length > 0 && !shown.length && <p className="text-center text-mute py-6 text-sm">Bu bo'limda so'z yo'q</p>}
         {shown.map((w) => (
           <div key={w.id} className="card flex items-center gap-2 p-2 pl-5">
             <div className="flex-1 min-w-0 py-1.5">
               <p className="font-semibold truncate">{w.term}</p>
               <p className="text-sm text-mute truncate">{w.meaning}</p>
             </div>
-            <span className="flex gap-0.5 mr-1" title={`Daraja ${w.box}/5`}>{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-1 h-4 rounded-full ${i <= w.box ? 'bg-ink' : 'bg-line'}`} />)}</span>
+            <span className={`hidden sm:inline text-[11px] font-bold rounded-full px-2.5 py-1 mr-1 ${lvl(w) === 'done' ? 'bg-ink text-white' : lvl(w) === 'mid' ? 'bg-soft' : 'border border-line text-mute'}`}>{lvl(w) === 'done' ? 'Yodlangan' : lvl(w) === 'mid' ? `${w.box}/4` : 'Yangi'}</span>
+            <span className="sm:hidden flex gap-0.5 mr-1">{[1, 2, 3, 4].map((i) => <span key={i} className={`w-1 h-4 rounded-full ${i <= w.box ? 'bg-ink' : 'bg-line'}`} />)}</span>
             <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => speak(w.term, deck.src)} aria-label="Talaffuz"><Icon n="sound" s={18} /></button>
             <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => setEdit({ ...w })} aria-label="Tahrirlash"><Icon n="edit" s={18} /></button>
             <button className="size-10 rounded-full grid place-items-center hover:bg-soft" onClick={() => confirm(`“${w.term}” o'chirilsinmi?`) && deleteWord(w.id).catch((x) => alert(x.message))} aria-label="O'chirish"><Icon n="trash" s={18} /></button>
@@ -149,7 +172,7 @@ export default function DeckView() {
 
       <Sheet open={!!share} onClose={() => setShare(null)} title="Lug'atni ulashish">
         <p className="text-sm text-mute text-center">Do'stingiz shu kod yoki havola orqali lug'atingiz nusxasini oladi. Sizning lug'atingiz o'zgarmaydi.</p>
-        <p className="text-4xl font-extrabold tracking-[.2em] text-center my-6">{share}</p>
+        <div className="flex justify-center gap-1.5 my-6">{[...(share ?? '')].map((c, i) => <span key={i} className="w-11 h-14 rounded-2xl bg-ink text-white grid place-items-center text-2xl font-black">{c}</span>)}</div>
         <button className="btn-dark w-full" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/import?code=${share}`); setCopied(true) }}><Icon n="copy" s={18} />{copied ? 'Nusxalandi' : 'Havolani nusxalash'}</button>
       </Sheet>
 
