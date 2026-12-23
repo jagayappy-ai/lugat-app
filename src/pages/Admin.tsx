@@ -1,59 +1,108 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, mapDeck, mapWord, useMe, type Deck, type Word } from '../lib/store'
 import { Flag, langName } from '../lib/langs'
-import { Header, Icon, Sheet, Stat } from '../components/ui'
+import { Header, Icon, Sheet } from '../components/ui'
 
 type R = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 type AUser = { id: string; username: string; role: string; blocked: boolean; rating: number; created_at: string; decks: number; words: number; answers: number; accuracy: number; last_active: string | null; battles: number }
 const fail = (e: unknown) => alert((e as Error).message)
 const date = (s: string) => { const d = new Date(s); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}` }
-const TABS = [['overview', 'Umumiy'], ['users', 'Foydalanuvchilar'], ['content', 'Kontent'], ['battles', "Battle'lar"]] as const
+const TABS = [['overview', 'Umumiy', 'chart'], ['users', 'Foydalanuvchilar', 'user'], ['content', 'Kontent', 'book'], ['battles', "Battle'lar", 'bolt']] as const
+const ago = (s: string | null) => { if (!s) return 'hech qachon'; const d = Math.round((Date.now() - new Date(s).getTime()) / 864e5); return d <= 0 ? 'bugun' : d === 1 ? 'kecha' : `${d} kun oldin` }
+const Ava = ({ name, off }: { name: string; off?: boolean }) => <span className={`size-10 rounded-2xl grid place-items-center font-extrabold uppercase shrink-0 ${off ? 'bg-red-50 text-red-600' : 'bg-ink text-white'}`}>{name[0]}</span>
 
 export default function Admin() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('overview')
+  const me = useMe()!
   return (
-    <>
+    <div className="lg:max-w-3xl">
       <Header back="/" />
-      <h1 className="text-[34px] font-extrabold tracking-tight leading-tight mb-5">Admin panel</h1>
-      <div className="flex gap-1 p-1 rounded-full bg-soft mb-6 overflow-x-auto no-scrollbar">
-        {TABS.map(([k, t]) => <button key={k} onClick={() => setTab(k)} className={`shrink-0 flex-1 h-10 px-4 rounded-full text-sm font-semibold ${tab === k ? 'bg-white shadow-sm' : 'text-mute'}`}>{t}</button>)}
+      <div className="card bg-ink text-white border-ink p-6 sm:p-7 rise">
+        <div className="flex items-center gap-4">
+          <span className="size-14 rounded-2xl bg-white text-ink grid place-items-center shrink-0"><Icon n="shield" s={26} w={2} /></span>
+          <div className="flex-1 min-w-0">
+            <p className="text-white/55 text-sm">Boshqaruv</p>
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">Admin panel</h1>
+          </div>
+          <span className="hidden sm:inline-flex h-9 px-4 rounded-full bg-white/10 items-center text-sm font-semibold">{me.username}</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5 p-1.5 rounded-[22px] bg-soft my-4">
+        {TABS.map(([k, t, n]) => (
+          <button key={k} onClick={() => setTab(k)} className={`h-14 sm:h-12 rounded-2xl text-xs sm:text-sm font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 transition ${tab === k ? 'bg-white shadow-sm' : 'text-mute hover:text-ink'}`}>
+            <Icon n={n} s={17} /><span className="truncate max-w-full px-1">{t}</span>
+          </button>
+        ))}
       </div>
       {tab === 'overview' && <Overview />}
       {tab === 'users' && <Users />}
       {tab === 'content' && <Content />}
       {tab === 'battles' && <Battles />}
-    </>
+    </div>
   )
 }
 
 function Overview() {
   const [s, setS] = useState<R | null>(null)
-  useEffect(() => { api<R>('/admin/stats').then(setS, fail) }, [])
+  const [users, setUsers] = useState<AUser[]>([])
+  useEffect(() => { api<R>('/admin/stats').then(setS, fail); api<AUser[]>('/admin/users').then(setUsers, () => {}) }, [])
   if (!s) return <p className="text-mute text-center py-8">Yuklanmoqda…</p>
   const max = Math.max(1, ...s.days.map((d: R) => d.answers))
+  const total14 = s.days.reduce((a: number, d: R) => a + d.answers, 0)
+  const top = [...users].sort((a, b) => b.answers - a.answers).slice(0, 5)
+  const fresh = [...users].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5)
+  const K = ({ n, l, v, sub, dark }: { n: string; l: string; v: ReactNode; sub: string; dark?: boolean }) => (
+    <div className={`card p-5 ${dark ? 'bg-ink text-white border-ink' : ''}`}>
+      <span className={`size-9 rounded-xl grid place-items-center ${dark ? 'bg-white/10' : 'bg-soft'}`}><Icon n={n} s={17} /></span>
+      <p className="text-3xl font-extrabold tracking-tight mt-4 tabular-nums">{v}</p>
+      <p className={`text-sm font-semibold ${dark ? '' : ''}`}>{l}</p>
+      <p className={`text-xs mt-0.5 ${dark ? 'text-white/55' : 'text-mute'}`}>{sub}</p>
+    </div>
+  )
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        <Stat label="Foydalanuvchilar" value={s.users} sub={`+${s.new_users} shu hafta`} />
-        <Stat label="Bugun faol" value={s.active_today} sub="foydalanuvchi" />
-        <Stat label="So'zlar" value={s.words} sub={`${s.decks} lug'atda`} />
-        <Stat label="Battle'lar" value={s.battles} sub="yakunlangan" />
-        <Stat label="Javoblar" value={s.answers} sub={`${s.accuracy}% to'g'ri`} />
-        <Stat label="Bloklangan" value={s.blocked} sub="akkaunt" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <K dark n="user" l="Foydalanuvchilar" v={s.users} sub={`+${s.new_users} shu hafta`} />
+        <K n="bolt" l="Bugun faol" v={s.active_today} sub="foydalanuvchi" />
+        <K n="book" l="So'zlar" v={s.words} sub={`${s.decks} ta lug'atda`} />
+        <K n="check" l="Javoblar" v={s.answers} sub={`${s.accuracy}% to'g'ri`} />
+        <K n="link" l="Battle'lar" v={s.battles} sub="yakunlangan" />
+        <K n="shield" l="Bloklangan" v={s.blocked} sub="akkaunt" />
       </div>
-      <div className="card p-5 mt-3">
-        <p className="font-bold">Faollik</p>
-        <p className="text-sm text-mute">So'nggi 14 kun · javoblar soni</p>
-        <div className="h-36 mt-5 flex items-end gap-1.5">
-          {s.days.map((d: R) => (
-            <div key={d.day} className="flex-1 h-full flex flex-col justify-end items-center group relative" title={`${d.day}: ${d.answers} javob, ${d.users} kishi`}>
-              <span className="absolute -top-1 text-[10px] font-semibold opacity-0 group-hover:opacity-100">{d.answers}</span>
-              <div className={`w-full rounded-md ${d.answers ? 'bg-ink' : 'bg-soft'}`} style={{ height: Math.max(4, (d.answers / max) * 100) + '%' }} />
+      <div className="card p-6 mt-3">
+        <div className="flex items-end justify-between">
+          <div><p className="font-bold">Faollik</p><p className="text-sm text-mute">So'nggi 14 kun · javoblar soni</p></div>
+          <p className="text-2xl font-extrabold tabular-nums">{total14}</p>
+        </div>
+        <div className="h-44 mt-6 flex items-end gap-1.5">
+          {s.days.map((d: R, k: number) => (
+            <div key={d.day} className="flex-1 h-full flex flex-col justify-end items-center" title={`${d.day}: ${d.answers} javob, ${d.users} kishi`}>
+              {d.answers > 0 && <span className="text-[10px] font-bold mb-1 tabular-nums">{d.answers}</span>}
+              <div className={`w-full rounded-lg ${d.answers ? (k === 13 ? 'bg-ink' : 'bg-ink/70') : 'bg-soft'}`} style={{ height: Math.max(4, (d.answers / max) * 85) + '%' }} />
             </div>
           ))}
         </div>
-        <div className="flex gap-1.5 mt-2">{s.days.map((d: R) => <span key={d.day} className="flex-1 text-center text-[10px] text-mute">{Number(d.day.slice(8))}</span>)}</div>
+        <div className="flex gap-1.5 mt-2">{s.days.map((d: R, k: number) => <span key={d.day} className={`flex-1 text-center text-[10px] ${k === 13 ? 'font-bold' : 'text-mute'}`}>{Number(d.day.slice(8))}</span>)}</div>
       </div>
+      {users.length > 0 && (
+        <div className="grid sm:grid-cols-2 gap-3 mt-3">
+          {[['Eng faollar', top, (u: AUser) => `${u.answers} javob`], ["Yangi a'zolar", fresh, (u: AUser) => date(u.created_at)]].map(([t, list, sub]) => (
+            <div key={t as string} className="card p-5">
+              <p className="font-bold mb-3">{t as string}</p>
+              <div className="space-y-2.5">
+                {(list as AUser[]).map((u, i) => (
+                  <div key={u.id} className="flex items-center gap-3">
+                    <span className="text-xs font-bold text-mute w-4">{i + 1}</span>
+                    <Ava name={u.username} off={u.blocked} />
+                    <span className="flex-1 min-w-0 font-semibold truncate">{u.username}</span>
+                    <span className="text-xs text-mute shrink-0">{(sub as (u: AUser) => string)(u)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </>
   )
 }
@@ -103,19 +152,34 @@ function Users() {
           <option value="new">Yangilari</option><option value="rating">Reyting</option><option value="words">So'zlar</option>
         </select>
       </div>
-      <p className="label mb-2">{shown.length} ta foydalanuvchi</p>
-      <div className="card divide-y divide-line">
+      <div className="grid grid-cols-3 gap-2 mb-3">
+        {[['Jami', users.length], ['Bloklangan', users.filter((u) => u.blocked).length], ['Admin', users.filter((u) => u.role === 'admin').length]].map(([l, v]) => (
+          <div key={l} className="card px-4 py-3"><p className="text-xs text-mute">{l}</p><p className="text-xl font-extrabold">{v}</p></div>
+        ))}
+      </div>
+      <p className="label mb-2 px-1">{shown.length} ta ko'rsatilmoqda</p>
+      <div className="card divide-y divide-line overflow-hidden">
+        <div className="hidden sm:grid grid-cols-[1fr_70px_70px_70px_100px] gap-3 px-4 py-2.5 bg-soft/60 text-xs font-semibold text-mute">
+          <span>Foydalanuvchi</span><span className="text-right">So'z</span><span className="text-right">Aniqlik</span><span className="text-right">Reyting</span><span className="text-right">Faollik</span>
+        </div>
         {shown.map((u) => (
-          <button key={u.id} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-soft/50" onClick={() => open(u)}>
-            <span className={`size-10 rounded-full grid place-items-center font-bold uppercase shrink-0 ${u.blocked ? 'bg-soft text-mute' : 'bg-ink text-white'}`}>{u.username[0]}</span>
-            <span className="flex-1 min-w-0">
-              <span className="flex items-center gap-1.5 font-semibold truncate">{u.username}
-                {u.role === 'admin' && <span className="text-[11px] font-bold bg-soft rounded-full px-2 py-0.5">admin</span>}
-                {u.blocked && <span className="text-[11px] font-bold bg-red-50 text-red-600 rounded-full px-2 py-0.5">bloklangan</span>}
+          <button key={u.id} className="w-full grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_70px_70px_70px_100px] items-center gap-3 px-4 py-3 text-left hover:bg-soft/50" onClick={() => open(u)}>
+            <span className="flex items-center gap-3 min-w-0">
+              <Ava name={u.username} off={u.blocked} />
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 font-semibold truncate">{u.username}
+                  {u.role === 'admin' && <span className="text-[10px] font-bold bg-ink text-white rounded-full px-2 py-0.5">admin</span>}
+                  {u.blocked && <span className="text-[10px] font-bold bg-red-50 text-red-600 rounded-full px-2 py-0.5">bloklangan</span>}
+                </span>
+                <span className="block text-xs text-mute truncate sm:hidden">{u.words} so'z · {u.accuracy}% · {ago(u.last_active)}</span>
+                <span className="hidden sm:block text-xs text-mute">{date(u.created_at)} dan beri</span>
               </span>
-              <span className="block text-xs text-mute truncate">{u.words} so'z · {u.accuracy}% · {u.last_active ? `oxirgi: ${u.last_active}` : 'hali mashq qilmagan'}</span>
             </span>
-            <span className="text-sm font-bold">{u.rating}</span>
+            <span className="sm:hidden text-sm font-bold">{u.rating}</span>
+            <span className="hidden sm:block text-right text-sm tabular-nums">{u.words}</span>
+            <span className="hidden sm:block text-right text-sm tabular-nums">{u.accuracy}%</span>
+            <span className="hidden sm:block text-right text-sm font-bold tabular-nums">{u.rating}</span>
+            <span className="hidden sm:block text-right text-xs text-mute">{ago(u.last_active)}</span>
           </button>
         ))}
         {!shown.length && <p className="p-5 text-mute text-sm">Topilmadi</p>}
@@ -123,6 +187,14 @@ function Users() {
 
       <Sheet open={!!view} onClose={() => setView(null)} title={view?.username ?? ''}>
         {fresh && <>
+          <div className="flex flex-col items-center mb-5">
+            <span className={`size-16 rounded-3xl grid place-items-center text-2xl font-extrabold uppercase ${fresh.blocked ? 'bg-red-50 text-red-600' : 'bg-ink text-white'}`}>{fresh.username[0]}</span>
+            <div className="flex gap-1.5 mt-2">
+              <span className="text-[11px] font-bold bg-soft rounded-full px-2.5 py-1">{fresh.role === 'admin' ? 'Admin' : 'Foydalanuvchi'}</span>
+              {fresh.blocked && <span className="text-[11px] font-bold bg-red-50 text-red-600 rounded-full px-2.5 py-1">Bloklangan</span>}
+              <span className="text-[11px] font-bold bg-soft rounded-full px-2.5 py-1">Faollik: {ago(fresh.last_active)}</span>
+            </div>
+          </div>
           <div className="grid grid-cols-3 gap-2 mb-4 text-center">
             {[['Reyting', fresh.rating], ["So'z", fresh.words], ["To'g'ri", fresh.accuracy + '%'], ['Javob', fresh.answers], ['Battle', fresh.battles], ["Lug'at", fresh.decks]].map(([l, v]) => (
               <div key={l} className="rounded-2xl bg-soft/70 py-3"><p className="text-[11px] text-mute">{l}</p><p className="font-extrabold">{v}</p></div>
@@ -213,16 +285,18 @@ function Battles() {
   if (!rows.length) return <p className="card p-5 text-mute text-sm">Hali battle bo'lmagan</p>
   const label: R = { waiting: 'kutilmoqda', playing: "o'ynalmoqda", done: 'tugagan', aborted: 'bekor' }
   return (
-    <div className="card divide-y divide-line">
+    <div className="space-y-2">
       {rows.map((b) => (
-        <div key={b.id} className="px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <span className={`font-semibold ${b.winner === b.host ? '' : 'text-mute'}`}>{b.host}</span>
-            <span className="text-sm font-bold tabular-nums">{b.host_score} : {b.guest_score}</span>
-            <span className={`font-semibold ${b.winner && b.winner === b.guest ? '' : 'text-mute'}`}>{b.guest ?? '—'}</span>
-            <span className="ml-auto text-[11px] font-bold bg-soft rounded-full px-2 py-0.5">{label[b.status]}</span>
+        <div key={b.id} className="card p-4">
+          <div className="flex items-center justify-between text-xs text-mute mb-3">
+            <span>{date(b.created_at)} · {new Date(b.created_at).toTimeString().slice(0, 5)}</span>
+            <span className={`font-bold rounded-full px-2.5 py-1 ${b.status === 'done' ? 'bg-ink text-white' : b.status === 'playing' ? 'bg-emerald-50 text-emerald-700' : 'bg-soft'}`}>{label[b.status]}{b.status === 'done' && !b.winner ? ' · durang' : ''}</span>
           </div>
-          <p className="text-xs text-mute mt-0.5">{date(b.created_at)} {new Date(b.created_at).toTimeString().slice(0, 5)}{b.status === 'done' && !b.winner ? ' · durang' : ''}</p>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div className="flex items-center gap-2 min-w-0"><Ava name={b.host} /><span className={`font-semibold truncate ${b.winner && b.winner !== b.host ? 'text-mute' : ''}`}>{b.host}</span></div>
+            <span className="text-xl font-black tabular-nums">{b.host_score}<span className="text-line"> : </span>{b.guest_score}</span>
+            <div className="flex items-center gap-2 min-w-0 justify-end"><span className={`font-semibold truncate text-right ${b.winner && b.winner !== b.guest ? 'text-mute' : ''}`}>{b.guest ?? '—'}</span>{b.guest && <Ava name={b.guest} />}</div>
+          </div>
         </div>
       ))}
     </div>
