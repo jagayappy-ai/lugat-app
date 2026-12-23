@@ -145,7 +145,7 @@ export function Shell({ children, admin }: { children: ReactNode; admin?: boolea
         ))}
         {admin && <NavLink to="/admin" className={({ isActive }) => `flex items-center gap-3 h-12 px-4 rounded-full font-medium ${isActive ? 'bg-ink text-white' : 'hover:bg-soft'}`}><Icon n="shield" /> Admin</NavLink>}
       </aside>
-      <main className="w-full md:max-w-xl px-4 sm:px-6 pb-28 md:pb-10">{children}</main>
+      <main className="w-full md:max-w-xl lg:max-w-3xl px-4 sm:px-6 pb-28 md:pb-10">{children}</main>
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-4 max-w-xl mx-auto">
           {TABS.map((t) => (
