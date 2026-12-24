@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "server": "tsx watch server/src/index.ts",
     "server:start": "tsx server/src/index.ts",
-    "test:server": "tsx --test server/test/api.test.ts",
+    "test:server": "tsx --test server/test/*.test.ts",
     "make-admin": "tsx server/src/make-admin.ts",
+    "copy-db": "tsx server/src/copy-db.ts",
     "typecheck:server": "tsc -p server --noEmit"
   },
   "dependencies": {

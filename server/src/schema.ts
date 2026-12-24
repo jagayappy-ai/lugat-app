@@ -77,4 +77,16 @@ create table if not exists battle_answers (
   at timestamptz not null default now(),
   primary key (battle_id, idx, user_id)
 );
+
+-- Supabase public jadvallarni ochiq kalit orqali ham berishi mumkin. RLS yoqilgan va
+-- qoida yo'q: faqat backend (jadval egasi) o'qiydi va yozadi.
+do $$
+declare t text;
+begin
+  foreach t in array array['users','decks','words','activity','battles','battle_answers'] loop
+    if not (select relrowsecurity from pg_class where oid = t::regclass) then
+      execute format('alter table %I enable row level security', t);
+    end if;
+  end loop;
+end $$;
 `

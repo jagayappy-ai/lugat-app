@@ -10,16 +10,27 @@ let pool: pg.Pool | null = null
 let lite: any = null
 let ready: Promise<void> | null = null
 
+/** Supabase o'z CA sertifikatini ishlatadi, shuning uchun URL'dagi sslmode olib tashlanadi (aks holda pg ssl sozlamasini bekor qiladi). */
+export function poolConfig(url: string): pg.ClientConfig {
+  const supabase = /\.supabase\.(com|co)\b/.test(url)
+  const ssl = supabase || /sslmode=require|neon\.tech/.test(url) || process.env.DATABASE_SSL === 'true'
+  if (supabase) {
+    const u = new URL(url)
+    u.searchParams.delete('sslmode')
+    url = u.toString()
+  }
+  return { connectionString: url, ssl: ssl ? { rejectUnauthorized: false } : undefined }
+}
+
 /**
- * Postgres when DATABASE_URL is set (Neon on Vercel, any Postgres elsewhere).
+ * Postgres when DATABASE_URL is set (Neon or Supabase on Vercel, any Postgres elsewhere).
  * Without it, local dev/tests use an embedded PGlite. Safe to call many times.
  */
 export function initDb(opts: { memory?: boolean } = {}) {
   ready ??= (async () => {
     const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
     if (url && !opts.memory) {
-      const ssl = /sslmode=require|neon\.tech/.test(url) || process.env.DATABASE_SSL === 'true'
-      pool = new pg.Pool({ connectionString: url, ssl: ssl ? { rejectUnauthorized: false } : undefined, max: process.env.VERCEL ? 3 : 10 })
+      pool = new pg.Pool({ ...poolConfig(url), max: process.env.VERCEL ? 3 : 10 })
     } else {
       if (process.env.VERCEL) throw Object.assign(new Error("Ma'lumotlar bazasi ulanmagan (DATABASE_URL yo'q)"), { status: 503 })
       const { PGlite } = await import('@electric-sql/pglite')
