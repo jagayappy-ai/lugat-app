@@ -23,12 +23,12 @@ export function poolConfig(url: string): pg.ClientConfig {
 }
 
 /**
- * Postgres when DATABASE_URL is set (Neon or Supabase on Vercel, any Postgres elsewhere).
+ * Postgres when a database URL is set. APP_DATABASE_URL (Supabase) wins over the DATABASE_URL that the Neon integration injects.
  * Without it, local dev/tests use an embedded PGlite. Safe to call many times.
  */
 export function initDb(opts: { memory?: boolean } = {}) {
   ready ??= (async () => {
-    const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
+    const url = process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL ?? process.env.POSTGRES_URL
     if (url && !opts.memory) {
       pool = new pg.Pool({ ...poolConfig(url), max: process.env.VERCEL ? 3 : 10 })
     } else {
